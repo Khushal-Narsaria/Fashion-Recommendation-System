@@ -1,89 +1,80 @@
-# Fashion Recommendation System
+# Lookalike · Fashion Recommendation System
 
-[![Project page](https://img.shields.io/badge/project_page-live-22c55e)](https://khushal-narsaria.github.io/Fashion-Recommendation-System/)
-![Python](https://img.shields.io/badge/Python-3.10%2B-3776ab?logo=python&logoColor=white)
-![TensorFlow](https://img.shields.io/badge/TensorFlow-2.x-ff6f00?logo=tensorflow&logoColor=white)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-NearestNeighbors-f7931e?logo=scikitlearn&logoColor=white)
+[![CI](https://github.com/Khushal-Narsaria/Fashion-Recommendation-System/actions/workflows/ci.yml/badge.svg)](https://github.com/Khushal-Narsaria/Fashion-Recommendation-System/actions/workflows/ci.yml)
+[![Demo](https://img.shields.io/badge/demo-live-c8f169)](https://khushal-narsaria.github.io/Fashion-Recommendation-System/)
+![TensorFlow 2](https://img.shields.io/badge/TensorFlow-2.x-ff6f00?logo=tensorflow&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-k--NN-f7931e?logo=scikitlearn&logoColor=white)
 
-<!-- live-links -->
-> 🔗 **Live project page:** [khushal-narsaria.github.io/Fashion-Recommendation-System/](https://khushal-narsaria.github.io/Fashion-Recommendation-System/)  
-> 👤 **Portfolio:** [khushal-narsaria.github.io/](https://khushal-narsaria.github.io/)  
-<!-- live-links -->
+Lookalike is content-based image retrieval for clothing. Train a ResNet to recognise and box garments, keep its 64-d pooled features as an embedding, and answer "what else looks like this?" with cosine nearest neighbours.
 
-Visual "more like this" recommendations for clothing. A ResNet trained on DeepFashion learns to classify garments and localise them (bounding-box regression). Its 64-dimensional feature layer then serves as an embedding for **nearest-neighbour search**, so the most visually similar items (fabric, cut, pattern) are recommended.
+**Try it:** [khushal-narsaria.github.io/Fashion-Recommendation-System](https://khushal-narsaria.github.io/Fashion-Recommendation-System/). Click any catalogue item or drop in a photo; all matching happens client-side.
 
-![Recommendations for rompers](Results/Romper-Examples.png)
+![Lookalike demo](docs/screenshots/desktop.png)
 
-## Pipeline
+## What's inside
 
-```
-DeepFashion images ─► preprocessing.py ─► ResNet (simple_resnet.py) ─► feature layer (64-d)
-  + bounding boxes       crop / resize        classification + bbox          │
-                         to 64×64             multi-task loss                ▼
-                                                               recommend.py: cosine k-NN ─► top-k similar items
-```
-
-| Stage | File | What it does |
+| Piece | Where | Notes |
 |---|---|---|
-| Preprocessing | `code/preprocessing.py` | Reads DeepFashion annotations, rescales bounding boxes, builds train/validation CSVs |
-| Input pipeline | `code/fashion_input.py` | Loads and resizes images to 64×64, whitening, random batches |
-| Model | `code/simple_resnet.py` | ResNet (6n+2 layers) with batch norm, dropout, a classification head (`NUM_LABELS = 6`) and a bounding-box regression head |
-| Training / testing | `code/train_n_test.py` | Momentum SGD with step decay, EMA-smoothed error tracking, checkpoints; `test()` exports the feature layer |
-| Recommendation | `code/recommend.py` | L2-normalised features, cosine `NearestNeighbors`, query → top-k grid image |
-| Verification | `code/smoke_test.py` | Trains the real model on synthetic data and checks retrieval end to end (no dataset needed) |
+| Data prep | `code/preprocessing.py` | DeepFashion labels and bounding boxes to CSV splits |
+| Input pipeline | `code/fashion_input.py` | 64x64 resize, whitening, random batches |
+| Network | `code/simple_resnet.py` | ResNet, 6-label classifier + bbox regressor |
+| Training | `code/train_n_test.py` | Momentum SGD, step decay, checkpoints, feature export |
+| Retrieval | `code/recommend.py` | Normalised features, cosine `NearestNeighbors` |
+| Self-check | `code/smoke_test.py` | Trains on synthetic garments, asserts retrieval works |
+| Demo data | `code/build_demo_catalog.py` | Writes `docs/catalog/` and `docs/catalog.json` |
+| Web demo | `docs/index.html`, `docs/app.js`, `docs/descriptor.js` | Static, served by GitHub Pages |
 
-## Sample results (DeepFashion)
+```mermaid
+flowchart TD
+  subgraph Training
+    P[preprocessing.py] --> I[fashion_input.py] --> N[simple_resnet.py] --> F[(64-d features)]
+  end
+  F --> K[recommend.py: cosine k-NN] --> O[ranked lookalikes]
+  subgraph Browser demo
+    C[catalog.json: 80-d handcrafted vectors] --> J[app.js + descriptor.js] --> O2[top-5 in the page]
+  end
+```
 
-Each row shows a query garment followed by its nearest neighbours in feature space.
+## How the demo differs from the model
 
-| Jackets | Blouses & shirts |
-|---|---|
-| ![Jackets](Results/Jacket-Examples.png) | ![Blouses and shirts](Results/BlouseShirt-Examples.png) |
+This repo has no published weights, so the web demo can't run the ResNet. It ranks items with an 80-d handcrafted vector instead: a 4x4x4 RGB histogram plus a 16-bin gradient-orientation histogram. Python and JavaScript compute it identically, and a test checks that. Ranking uses the same cosine k-NN. On the 30 demo photos (cut from the upstream DeepFashion result grids) it gets category precision@5 = 0.41, where chance is 0.17.
 
-| Dresses | Hoodies |
-|---|---|
-| ![Dresses](Results/Dresses-Examples.png) | ![Hoodies](Results/Hoodies-Example.png) |
-
-## Quick check: run it without the dataset
+## Run it
 
 ```bash
+python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cd code
-python smoke_test.py            # ~40 s on a laptop CPU
+python code/smoke_test.py     # trains the real ResNet on synthetic data, ~3 min on CPU
 ```
 
-The smoke test builds the actual ResNet and loss and trains for 300 steps on synthetic 64×64 garments (6 classes with different colours and stripe patterns). It then extracts the feature layer for a held-out set and measures retrieval quality:
+Result of a local run on 2026-12-13:
 
 ```
-step    0  loss 2.388  train top-1 error 0.84
-step  299  loss 0.081  train top-1 error 0.00
 feature matrix (192, 64), precision@5 of nearest-neighbour retrieval: 1.00 (chance 0.17)
 SMOKE TEST PASSED
 ```
 
-![Smoke-test retrieval: query (red) and its 5 nearest neighbours](docs/smoke_test_recommendations.png)
+Serve the demo: `python -m http.server -d docs 8000`. The project needs no API keys or environment variables.
 
-## Train on DeepFashion
+**Full DeepFashion training:** put the [Attribute Prediction subset](http://mmlab.ie.cuhk.edu.hk/projects/DeepFashion/AttributePrediction.html) in `data/`, run `python code/preprocessing.py`, then `python code/train_n_test.py --version exp1`. Export features with `Train().test()` and query them with `python code/recommend.py --features data/catalog_fc.npy --images data/catalog.csv --query 0 --k 5`.
 
-1. Download the [DeepFashion Attribute Prediction](http://mmlab.ie.cuhk.edu.hk/projects/DeepFashion/AttributePrediction.html) subset (289,222 images, 50 categories, 1,000 attributes, with bounding boxes) into `data/`.
-2. Build the CSVs: `python code/preprocessing.py`
-3. Train: `python code/train_n_test.py --version exp1` (flags in `code/hyper_parameters.py`: learning rate, weight decay, residual blocks, data paths)
-4. Export features with `Train().test()` (saved to `--fc_path`), then get recommendations:
+## Tests
 
 ```bash
-python code/recommend.py --features data/catalog_fc.npy --images data/catalog.csv --query 0 --k 5
+pip install -r requirements-dev.txt && pytest -v tests
 ```
 
-## What this version changes
+Six tests cover the descriptor, catalogue integrity, nearest-neighbour behaviour and JS/Python parity. GitHub Actions also runs the TensorFlow smoke test.
 
-- **Runs on TensorFlow 2**: ported from TF 1.x (`tf.compat.v1`) and replaced the removed `tf.contrib` initializers and regularizers; pandas `.as_matrix()` → `.to_numpy()`.
-- **Fixed** `test()`, which unpacked two values from `inference()` although it returns three.
-- **Added** `recommend.py` (the k-NN recommendation step) and `smoke_test.py`.
-- Training no longer starts on import (`if __name__ == '__main__'`), so the modules can be reused.
+## Known limits
 
-## Credits
+- The DeepFashion result images (`Results/`) are from the upstream project; this repo has not retrained on DeepFashion.
+- 6 labels, not DeepFashion's 50 categories.
+- The browser demo shows the retrieval mechanics with a handcrafted vector, not the learned embedding.
 
-Model and training code are based on [khanhnamle1994/fashion-recommendation](https://github.com/khanhnamle1994/fashion-recommendation) (sample results images from that project). Dataset: Liu et al., *DeepFashion*, CVPR 2016.
+## Sources
+
+Adapted from [khanhnamle1994/fashion-recommendation](https://github.com/khanhnamle1994/fashion-recommendation) (code and result images). Data: Liu et al., *DeepFashion*, CVPR 2016.
 
 ## Author
 
